@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f97316" />
+  <title>FLP Cleaner & Auditor</title>
+  <link rel="manifest" href="/manifest.json" />
+  <script src="https://tailwindcss.com"></script>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen antialiased selection:bg-orange-500 selection:text-white">
+  <main class="max-w-2xl mx-auto px-4 py-8 md:py-12">
+    <!-- Cabeçalho -->
+    <header class="text-center mb-8">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/10 border border-orange-500/30 text-orange-400 text-xs font-medium mb-3">
+        ✨ Auditor & Faxineiro de .FLP
+      </div>
+      <h1 class="text-3xl md:text-4xl font-bold tracking-tight text-white">
+        Organize seus projetos do <span class="text-orange-500">FL Studio</span>
+      </h1>
+      <p class="text-zinc-400 text-sm md:text-base mt-2">
+        Faça o Raio-X dos seus plugins, detecte canais sem nome e baixe uma cópia colorida e organizada em segundos.
+      </p>
+    </header>
+
+    <!-- Área de Upload -->
+    <label id="drop-zone" class="flex flex-col items-center justify-center w-full h-60 border-2 border-dashed border-zinc-700 hover:border-orange-500 rounded-2xl bg-zinc-900/50 hover:bg-zinc-900 transition cursor-pointer p-6 text-center">
+      <div class="w-14 h-14 rounded-full bg-orange-500/10 flex items-center justify-center text-orange-500 text-2xl mb-3">
+        📂
+      </div>
+      <p class="text-base font-medium text-zinc-200">
+        Toque para escolher ou arraste seu <span class="text-orange-400 font-semibold">.flp</span>
+      </p>
+      <p class="text-xs text-zinc-500 mt-1">Funciona no celular e no computador</p>
+      <input id="file-input" type="file" accept=".flp" class="hidden" />
+    </label>
+
+    <!-- Carregando -->
+    <div id="loading" class="hidden flex-col items-center justify-center h-56 bg-zinc-900/50 rounded-2xl border border-zinc-800">
+      <div class="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mb-3"></div>
+      <p class="text-zinc-300 font-medium text-sm">Lendo estrutura interna do .flp...</p>
+    </div>
+
+    <!-- Erro -->
+    <div id="error-box" class="hidden mt-4 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm"></div>
+
+    <!-- Resultados -->
+    <div id="results" class="hidden space-y-5">
+      <div class="flex items-center justify-between bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
+        <div class="truncate pr-4">
+          <p class="text-xs text-zinc-400">Arquivo analisado</p>
+          <p id="res-filename" class="font-semibold text-white truncate"></p>
+        </div>
+        <button id="reset-btn" class="text-xs text-zinc-400 hover:text-white underline shrink-0">Trocar</button>
+      </div>
+
+      <!-- Métricas -->
+      <div class="grid grid-cols-3 gap-3">
+        <div class="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
+          <p class="text-zinc-400 text-xs mb-1">🎵 BPM</p>
+          <p id="res-bpm" class="text-xl font-bold text-white"></p>
+        </div>
+        <div class="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
+          <p class="text-zinc-400 text-xs mb-1">🎚️ Canais</p>
+          <p id="res-channels" class="text-xl font-bold text-white"></p>
+        </div>
+        <div class="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
+          <p class="text-zinc-400 text-xs mb-1">⚙️ Versão</p>
+          <p id="res-version" class="text-sm font-bold text-white truncate pt-1"></p>
+        </div>
+      </div>
+
+      <!-- Diagnóstico -->
+      <div class="bg-zinc-900 border border-zinc-800 p-5 rounded-xl">
+        <h2 class="text-sm font-semibold text-amber-400 mb-3">⚠️ Diagnóstico do Projeto</h2>
+        <ul id="res-issues" class="space-y-2 text-sm text-zinc-300"></ul>
+      </div>
+
+      <!-- Botão Limpar -->
+      <button id="clean-btn" class="w-full py-4 px-6 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-base shadow-lg shadow-orange-500/20 transition">
+        🧹 Limpar, Colorir e Baixar .FLP Organizado
+      </button>
+
+      <!-- Lista de Canais -->
+      <div class="bg-zinc-900 border border-zinc-800 p-5 rounded-xl">
+        <h2 class="text-sm font-semibold text-zinc-200 mb-3">Prévia dos Canais Detectados</h2>
+        <div id="res-channel-list" class="divide-y divide-zinc-800 max-h-60 overflow-y-auto text-sm"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const fileInput = document.getElementById("file-input");
+    const dropZone = document.getElementById("drop-zone");
+    const loading = document.getElementById("loading");
+    const errorBox = document.getElementById("error-box");
+    const results = document.getElementById("results");
+    const cleanBtn = document.getElementById("clean-btn");
+    const resetBtn = document.getElementById("reset-btn");
+
+    let currentFile = null;
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.classList.remove("hidden");
+    }
+
+    async function handleFile(file) {
+      if (!file || !file.name.endsWith(".flp")) {
+        showError("Arquivo inválido. Selecione um projeto do FL Studio (.flp).");
+        return;
+      }
+      currentFile = file;
+      errorBox.classList.add("hidden");
+      dropZone.classList.add("hidden");
+      results.classList.add("hidden");
+      loading.classList.remove("hidden");
+      loading.classList.add("flex");
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      try {
+        const res = await fetch("/api/analyze", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Erro ao analisar arquivo.");
+
+        document.getElementById("res-filename").textContent = data.filename;
+        document.getElementById("res-bpm").textContent = data.tempo;
+        document.getElementById("res-channels").textContent = data.total_channels;
+        document.getElementById("res-version").textContent = data.version;
+
+        const issuesList = document.getElementById("res-issues");
+        issuesList.innerHTML = data.issues.map(i => `<li>• ${i}</li>`).join("");
+
+        const chList = document.getElementById("res-channel-list");
+        chList.innerHTML = data.channels.map(ch => `
+          <div class="py-2.5 flex items-center justify-between">
+            <span class="${ch.is_unnamed ? 'text-amber-400' : 'text-zinc-200'}">${ch.name}</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-zinc-800 text-zinc-400">${ch.suggested_group}</span>
+          </div>
+        `).join("");
+
+        results.classList.remove("hidden");
+      } catch (err) {
+        showError(err.message);
+        dropZone.classList.remove("hidden");
+      } finally {
+        loading.classList.add("hidden");
+        loading.classList.remove("flex");
+      }
+    }
+
+    fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
+    dropZone.addEventListener("dragover", (e) => e.preventDefault());
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      handleFile(e.dataTransfer.files[0]);
+    });
+
+    resetBtn.addEventListener("click", () => {
+      currentFile = null;
+      fileInput.value = "";
+      results.classList.add("hidden");
+      dropZone.classList.remove("hidden");
+    });
+
+    cleanBtn.addEventListener("click", async () => {
+      if (!currentFile) return;
+      cleanBtn.disabled = true;
+      cleanBtn.textContent = "⏳ Organizando projeto...";
+      const formData = new FormData();
+      formData.append("file", currentFile);
+
+      try {
+        const res = await fetch("/api/clean", { method: "POST", body: formData });
+        if (!res.ok) {
+          const data = await res.json();
+          throw new Error(data.detail || "Erro ao limpar projeto.");
+        }
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = currentFile.name.replace(".flp", "_ORGANIZADO.flp");
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        cleanBtn.disabled = false;
+        cleanBtn.textContent = "🧹 Limpar, Colorir e Baixar .FLP Organizado";
+      }
+    });
+  </script>
+</body>
+</html>
